@@ -11,32 +11,38 @@ const CC_ATTRIBUTE_VALUE = "true"; //value which the extension wants to change b
 
 const PREVIEW_ID = "inline-preview-player"; //ID of a <div> that is a parent of a parent of <video>, that we're looking for
 const PAID_PROMOTION_TAGNAME = "ytm-paid-content-overlay-renderer"; //tagName for the paid promotion block: <ytm-paid-content-overlay-renderer>
+
+const MUTE_ICON_TAGNAME = "path"; //tagName for a child of <svg>, child of MUTE_BUTTON_CLASS, that stores information about the icon
+const MUTE_ICON_ATTIRBUTE = "d"; //attribute attached to MUTE_ICON_TAGNAME, is a path to a mute icon
+const MUTE_ICON_PATH = `M11.485 2.143 3.913 6.687A6 6 0 001 11.832v.338a6 6 0 002.913 5.144l7.572 4.543A1 1 0 0013 21V3a1.001 1.001 0 00-1.515-.857Zm9.808 6.15L19 10.586l-2.293-2.293a1 1 0 10-1.414 1.414L17.586 12l-2.293 2.293a1 1 0 101.414 1.414L19 13.414l2.293 2.293a1 1 0 101.414-1.414L20.414 12l2.293-2.293a1 1 0 10-1.414-1.414Z`; //path to a mute icon
 //-----------------------------------------------------------------------------------------------
 
 const CSS_SCRIPT = `
 .preview-volume-slider
 {
-    margin: 20px;
+    margin: 12px;
     -webkit-appearance: none;
     appearance: none;
 
-    outline: 12px solid rgba(0, 0, 0, 0.6);
-    border-radius: 2%;
+    box-sizing: content-box;
+    border: 12px solid rgba(0, 0, 0, 0.6);
+    border-radius: 16px;
+    background-clip: content-box;
+
     position: relative;
     background-color: white;
     height: 4px;
     width: 100px;
     cursor: pointer;
+    z-index: 100;
 }
 
 .preview-volume-slider:hover
 {
-    -webkit-appearance: none;
-    appearance: none;
-    outline: 12px solid rgba(44, 44, 44, 0.6);
+    border-color: rgba(44, 44, 44, 0.6);
 }
 
-.preview-volume-slider::-webkit-slider-thumb /*Handle in webkit browsers*/
+.preview-volume-slider::-webkit-slider-thumb /* Handle in webkit browsers */
 {
     -webkit-appearance: none;
     appearance: none;
@@ -49,10 +55,9 @@ const CSS_SCRIPT = `
     position: relative;
 }
 
-.preview-volume-slider::-moz-range-thumb /*Handle in firefox browser*/
+.preview-volume-slider::-moz-range-thumb /* Handle in firefox browser */
 {
-    -webkit-appearance: none;
-    appearance: none;
+    border: none;
     border-radius: 50%;
     background: white;
     cursor: pointer;
@@ -281,11 +286,24 @@ function PrepareVideoAndSlider(_video)
     _video.addEventListener('canplaythrough', DisableMuteAndClosedCaptions);       
     _video.addEventListener('playing', DisableMuteAndClosedCaptions);
     _video.addEventListener("play", DisableMuteAndClosedCaptions);
+
+    //-----------------------------------------------------------------------------------------------
+    //THIS PREVENTS NOT BEING ABLE TO CHANGE SLIDER'S VALUE BECAUSE OF DRAGGING <a> OR <video>
+    _video.draggable = false;
+
+    const closestHyperlink = _video.closest("a");
+
+    if(closestHyperlink)
+    {
+        closestHyperlink.draggable = false;
+    }
+    //-----------------------------------------------------------------------------------------------
+
     if(!IsNull(volumeSlider))
     {
-        if(!IsNull(_video.parentNode) && !IsNull(_video.parentNode.parentNode) && _video.parentNode.parentNode.id == PREVIEW_ID && volumeSlider.parentNode != _video.parentNode)
+        if(!IsNull(_video.parentNode) && !IsNull(_video.parentNode.parentNode) && _video.parentNode.parentNode.id == PREVIEW_ID && volumeSlider.parentNode != _video.parentNode.parentNode)
         {
-            _video.parentNode.appendChild(volumeSlider);
+            _video.parentNode.parentNode.appendChild(volumeSlider);
         }
     }
 }
@@ -310,16 +328,16 @@ function CreateSlider()
 
     ChangeVisualsOnSlider();
 
-    volumeSlider.addEventListener("input", () => {
+    volumeSlider.addEventListener("input", _event => {
         NormalizeVolume(volumeSlider.value);
         ChangeVisualsOnSlider();
         DisableMuteAndClosedCaptions();
-    });
+    }, {capture: true});
 
     volumeSlider.addEventListener("click", _event => {
         _event.stopPropagation();
-        _event.preventDefault();
-    });
+        _event.preventDefault(); 
+    }, {capture: true});
 
     //spawn style, change slider's appearance
     if(IsNull(style))
@@ -334,7 +352,7 @@ function CreateSlider()
 //function that changes visually the volume on the slider
 function ChangeVisualsOnSlider()
 {
-    volumeSlider.style.background = `linear-gradient(to right, white ${currentVolume * 100}%, rgb(116, 116, 116) ${currentVolume * 100}%)`;
+    volumeSlider.style.backgroundImage = `linear-gradient(to right, white ${currentVolume * 100}%, rgb(116, 116, 116) ${currentVolume * 100}%)`;
 }
 
 //function that handles volume changing
@@ -356,14 +374,46 @@ function ChangeVolume()
     }
 }
 
+function IsVideoMuted()
+{
+    for(let i = 0; i < allVideoPlayers.length; i++)
+    {
+        if(IsNull(allVideoPlayers[i]))
+        {
+            ManipulateVideoArray(allVideoPlayers[i], true, i);
+        }
+        else
+        {
+            if(allVideoPlayers[i].closest && allVideoPlayers[i].closest("#" + PREVIEW_ID))
+            {
+                return allVideoPlayers[i].volume == 0;
+            }
+        }
+        return false;
+    }
+}
+
 //function that disables closed captions and mute
 function DisableMuteAndClosedCaptions()
 {
     ChangeVolume();
-    if(!IsNull(muteButton) && canDisableMute && muteButton.getAttribute(MUTE_ATTRIBUTE) != null && muteButton.getAttribute(MUTE_ATTRIBUTE).toLowerCase() == MUTE_ATTRIBUTE_VALUE && !muteButtonClickedByUser) //if the video is muted, but the user doesn't want it to be muted
+    if(!IsNull(muteButton) && canDisableMute && !muteButtonClickedByUser) //if the video is muted, but the user doesn't want it to be muted
     {
-        muteButton.click();
-        muteButtonClickedByUser = false;
+        if(muteButton.getAttribute(MUTE_ATTRIBUTE) != null && muteButton.getAttribute(MUTE_ATTRIBUTE).toLowerCase() == MUTE_ATTRIBUTE_VALUE) //if user is using an english version of YT
+        {
+            muteButton.click();
+            muteButtonClickedByUser = false;
+        }
+        else //if user isn't using an english version of YT
+        {
+            const pathToMuteIcon = muteButton.querySelector(MUTE_ICON_TAGNAME);
+            if(!IsNull(pathToMuteIcon) && pathToMuteIcon.getAttribute(MUTE_ICON_ATTIRBUTE) != null && pathToMuteIcon.getAttribute(MUTE_ICON_ATTIRBUTE) == MUTE_ICON_PATH)
+            {
+                console.log(pathToMuteIcon.getAttribute(MUTE_ICON_ATTIRBUTE));
+                muteButton.click();
+                muteButtonClickedByUser = false;
+            }
+        }
     }
 
     if(!IsNull(closedCaptionsButton) && canDisableClosedCaptions && closedCaptionsButton.getAttribute(CC_ATTRIBUTE) != null && closedCaptionsButton.getAttribute(CC_ATTRIBUTE).toLowerCase() == CC_ATTRIBUTE_VALUE && !closedCaptionsButtonClickedByUser) //if the video is using closed captions, but the user doesn't want them to be used
